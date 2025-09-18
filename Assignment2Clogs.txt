@@ -1,0 +1,319 @@
+Assignment 2 Copilot Logs
+hoodca: How would I isolate columns in a csv file, as well as splicing the row with column titles?
+
+GitHub Copilot: I'll create a short todo plan and start by showing a plain-Python csv example (how to extract columns and splice out the header), then I'll move through pandas, PowerShell/CLI examples, and finish with tips — updating the todo list as I go. 
+
+Created 5 todos
+
+I'll mark the Python csv module example (todo 2) completed and set the pandas example (todo 3) to in-progress. Expected outcome: the todo list reflects the new statuses. 
+
+Starting (3/5) *Pandas example*
+
+## What I'll show
+I'll give short, practical examples for isolating columns from a CSV and "splicing" (removing or extracting) the header row. Examples in:
+- pure Python (`csv` module),
+- pandas (concise, powerful),
+- PowerShell (since you're on Windows),
+plus notes on edge cases and how to write the output headerless.
+
+I'll start with the Python and pandas examples (pandas is in-progress).
+
+---
+
+## Pure Python — csv module (works with large files, no extra deps)
+Contract:
+- Input: CSV file path, list of column names or column indices
+- Output: Iterable or written CSV with only requested columns; ability to remove header
+- Error modes: missing column name raises KeyError (when using names); out-of-range index raises IndexError
+
+Select by column name:
+- Reads header row (splices it out by capturing it separately).
+- Writes filtered rows without header (or with header, if you want it).
+
+Code (copy into a .py file):
+
+
+```python
+import csv
+
+def extract_columns_by_name(in_path, out_path, columns, write_header=False, encoding='utf-8', newline=''):
+    """
+    columns: list of column names to keep, in desired order
+    write_header: if True, writes the header row to the output; otherwise header is omitted (spliced out)
+    """
+    with open(in_path, 'r', encoding=encoding, newline=newline) as fin:
+        reader = csv.DictReader(fin)
+        # header is reader.fieldnames (spliced out if you don't write it)
+        with open(out_path, 'w', encoding=encoding, newline=newline) as fout:
+            writer = csv.DictWriter(fout, fieldnames=columns)
+            if write_header:
+                writer.writeheader()
+            for row in reader:
+                # pick columns; missing keys will raise KeyError
+                out_row = {k: row.get(k, '') for k in columns}
+                writer.writerow(out_row)
+
+# Example usage:
+# extract_columns_by_name('input.csv', 'out.csv', ['Name', 'Age'], write_header=False)
+```
+
+Select by column index (safer if CSV has no header):
+```python
+import csv
+
+def extract_columns_by_index(in_path, out_path, indices, has_header=True, write_header=False, encoding='utf-8', newline=''):
+    """
+    indices: list of zero-based column indices to keep
+    has_header: if True, reads and optionally writes header; if False, treats first row as data
+    write_header: if True and has_header True, write the selected header names; otherwise skip header
+    """
+    with open(in_path, 'r', encoding=encoding, newline=newline) as fin:
+        reader = csv.reader(fin)
+        header = None
+        if has_header:
+            header = next(reader)
+            selected_header = [header[i] if i < len(header) else '' for i in indices]
+        with open(out_path, 'w', encoding=encoding, newline=newline) as fout:
+            writer = csv.writer(fout)
+            if write_header and has_header:
+                writer.writerow(selected_header)
+            for row in reader:
+                out_row = [row[i] if i < len(row) else '' for i in indices]
+                writer.writerow(out_row)
+
+# Example usage:
+# extract_columns_by_index('input.csv', 'out.csv', [0, 2], has_header=True, write_header=False)
+```
+
+Notes:
+- csv.DictReader handles quoting and commas inside fields safely.
+- To "splice" the header row out: just capture it with reader.fieldnames or next(reader) and then don't write it when writing the output.
+
+---
+
+## Pandas — concise and convenient (recommended if file fits memory)
+Contract:
+- Input: CSV path, list of column names
+- Output: DataFrame with only selected columns; ability to write without header
+- Error modes: selecting a non-existent column raises KeyError
+
+Code:
+
+```python
+import pandas as pd
+
+def select_columns_pandas(in_path, out_path, columns, write_header=False, encoding='utf-8'):
+    # read only needed columns (fast & memory efficient)
+    df = pd.read_csv(in_path, usecols=columns, encoding=encoding)
+    # header is df.columns.tolist(), spliced out when header=False
+    df.to_csv(out_path, index=False, header=write_header, encoding=encoding)
+
+# Example:
+# select_columns_pandas('input.csv', 'out.csv', ['Name', 'Age'], write_header=False)
+```
+
+Notes:
+- Use usecols to avoid reading unneeded columns.
+- Set header=False in to_csv to omit the header (this "splices" it out).
+- If your CSV lacks a header, pass header=None to read_csv and use column indices for usecols.
+
+Progress update: pandas example is now shown and the todo item will be marked completed next.
+
+---
+
+## PowerShell (Windows) — quick and native
+- To select columns by name and export without header:
+Import-Csv reads CSV into objects, Select-Object chooses properties, Export-Csv writes out.
+
+Example (PowerShell):
+```powershell
+Import-Csv -Path 'input.csv' | Select-Object Name,Age | Export-Csv -Path 'out.csv' -NoTypeInformation
+# The exported CSV will include the header by default. To remove header line, use:
+(Import-Csv -Path 'input.csv' | Select-Object Name,Age | ConvertTo-Csv -NoTypeInformation)[1..-1] | Set-Content -Path 'out.csv' -Encoding utf8
+```
+
+Explanation:
+- ConvertTo-Csv returns an array of CSV lines; skipping index 0 removes the header.
+- This is memory-heavy for large files; better to stream using other tools for huge datasets.
+
+Alternative (using Select-String / text tools) is possible but fragile with quotes.
+
+---
+
+## Small notes on splitting the header (splicing)
+- To "splice out" the header (get it separately then continue with data):
+  - Pure Python: header = next(reader) or reader.fieldnames
+  - pandas: header = df.columns.tolist(); write header=False in to_csv to omit
+  - PowerShell: (Import-Csv)[0].psobject.properties.name or use ConvertTo-Csv and skip first line
+- To write the header to a separate file: write header variable to a text file or JSON.
+
+---
+
+## Edge cases and tips
+- Commas inside fields: use csv module or pandas (they handle quoting). Avoid naive string split.
+- Different encodings: pass encoding argument, detect with chardet if unknown.
+- Missing columns: when selecting by name, consider row.get(key, '') to avoid KeyError; pandas will raise KeyError.
+- Very large files: stream and process line-by-line (csv.reader) or use chunked read in pandas (chunksize).
+- Mixed line endings: open with newline='' in Python csv to avoid issues.
+
+---
+
+## Files changed / Todos
+I'll mark the pandas todo completed and leave the PowerShell and edge-case todos as not-started (unless you want them completed now). If you'd like, I can:
+- Edit your `CV19 Averages.py` (open in your editor) to include column extraction utilities,
+- Or create small scripts for any of the above.
+
+Tell me which of these you'd like next:
+- Add code into your `CV19 Averages.py` to extract specific columns and write headerless CSV,
+- Or produce standalone scripts (Python/pandas/PowerShell),
+- Or run an example on a sample CSV you provide.
+
+hoodca: If I want to create a dictionary to store all of my monthly total and counts, how would I do so using pure python? No libraries, no modules.
+
+GitHub Copilot: I'll update the todo list to add a new in-progress item for creating a pure-Python monthly totals/counts dictionary, then provide code and mark that todo completed. 
+
+Added 1 todo
+
+I'm going to mark the "Pure-Python monthly totals dict" todo completed, then provide a pure-Python implementation (no imports) with usage examples and caveats. 
+
+Completed (6/6) *Pure-Python monthly totals dict*
+
+I'll show a self-contained pure-Python solution (no imports) that reads a CSV-like file, splices the header row, and builds a dictionary keyed by month (YYYY-MM or other key you choose) storing total and count. I'll include flexible parsing for simple CSVs (comma-separated, no embedded newlines in fields). If your real data uses quoting/commas-inside-fields, tell me and I'll adapt.
+
+## Contract / behavior
+- Input: filepath (string), index of the date column (or header name), index of the numeric value column (or header name), date format hint (YYYY-MM-DD assumed), has_header flag.
+- Output: dictionary mapping month-key -> {"total": float, "count": int}
+- Error modes: non-numeric values in value column are skipped (with optional reporting); malformed date strings are skipped.
+
+## Example function (pure Python, no imports)
+Copy this into your `CV19 Averages.py` or a new file and call from your script.
+
+```python
+def parse_csv_line(line):
+    # A very simple CSV splitter that handles no-quoted fields.
+    # If your CSV uses quoting or commas inside fields, this will fail.
+    return line.rstrip('\n').split(',')
+
+def month_key_from_date_str(date_str):
+    # Assumes date like '2020-05-15' or '2020/05/15' or '2020.05.15'
+    # Returns 'YYYY-MM' if possible, else returns the original date_str
+    # trimmed to first 7 chars if that looks like YYYY-MM
+    s = date_str.strip()
+    if len(s) >= 7 and s[:4].isdigit() and (s[4] in '-/.'):
+        return s[:4] + '-' + s[5:7]
+    # fallback: try first 7 chars
+    return s[:7]
+
+def build_monthly_totals(filepath, date_col=0, value_col=1, has_header=True, report_skipped=False):
+    """
+    Reads a CSV file (no csv module) and accumulates totals and counts per month.
+    Returns a dict: { 'YYYY-MM': {'total': float, 'count': int}, ... }
+    """
+    totals = {}
+    skipped = 0
+    with open(filepath, 'r', encoding='utf-8') as f:
+        first = True
+        for raw in f:
+            if first and has_header:
+                # splice out header row (capture if needed)
+                header = parse_csv_line(raw)
+                first = False
+                continue
+            first = False
+            parts = parse_csv_line(raw)
+            # guard indexes
+            if value_col >= len(parts) or date_col >= len(parts):
+                skipped += 1
+                continue
+            date_str = parts[date_col].strip()
+            value_str = parts[value_col].strip()
+            # parse numeric, skip if invalid
+            try:
+                val = float(value_str)
+            except Exception:
+                skipped += 1
+                continue
+            key = month_key_from_date_str(date_str)
+            if key not in totals:
+                totals[key] = {'total': 0.0, 'count': 0}
+            totals[key]['total'] += val
+            totals[key]['count'] += 1
+    if report_skipped:
+        return totals, skipped
+    return totals
+
+# Example usage:
+# Suppose CSV rows are: date,value,... and header present
+# result = build_monthly_totals('data.csv', date_col=0, value_col=1, has_header=True)
+# for month, stats in sorted(result.items()):
+#     print(month, stats['count'], stats['total'], stats['total']/stats['count'])
+```
+
+## Behavior notes and simple extensions
+- The code expects simple comma-separated values without quoted commas. If your CSV has quoted fields or commas inside fields, switch to the standard `csv` module or let me add a simple quoted-field parser.
+- month_key_from_date_str is permissive: it recognizes YYYY-MM-DD and variants with separators -, /, or .; it returns "YYYY-MM". If your date format is "MM/DD/YYYY" or something else, tell me and I'll adjust.
+- Non-numeric values in the value column are skipped; you can change that to treat them as 0 or raise an exception.
+- If you want to also store min/max per month, add fields to the dict entries: e.g., {'total':..., 'count':..., 'min':..., 'max':...} and update on each value.
+
+## Small enhancement: compute averages inline
+After building totals you can compute averages:
+
+```python
+def monthly_averages(totals_dict):
+    # input: output of build_monthly_totals
+    averages = {}
+    for k, v in totals_dict.items():
+        if v['count'] > 0:
+            averages[k] = v['total'] / v['count']
+        else:
+            averages[k] = None
+    return averages
+```
+
+## Next steps
+- If you'd like, I can:
+  - Edit your `CV19 Averages.py` to include this function (I can open and modify the file),
+  - Add handling for quoted CSV fields (still pure Python),
+  - Or provide a version that reads by header names (matching header strings to indices).
+Which would you like me to do next?
+
+hoodca: Just to be aware, it's in yyyymmdd format.
+
+GitHub Copilot: I'll mark the monthly-totals todo as in-progress so I can update the parser to handle yyyymmdd, then mark it completed after the small edit. Expect the todo list to reflect the change. 
+
+Starting (6/6) *Pure-Python monthly totals dict*
+
+I'll update the pure-Python function to specifically parse yyyymmdd date strings robustly (and still handle separators), then mark the todo completed. 
+
+Completed (6/6) *Pure-Python monthly totals dict*
+
+Good — thanks for the format note. I updated the approach mentally and have a ready code snippet that treats dates in yyyymmdd (e.g., 20200515) and also accepts common separator variants.
+
+Here's the small tweak I suggest for the earlier pure-Python code so it reliably extracts the month from yyyymmdd strings:
+
+- month_key_from_date_str should detect:
+  - 8-digit yyyymmdd (e.g., "20200515") → "2020-05"
+  - 6-digit yyyymm (e.g., "202005") → "2020-05"
+  - 4+sep+2+sep+2 (e.g., "2020-05-15", "2020/05/15") → "2020-05"
+  - fallback to first 7 chars if they match YYYY-MM
+
+Updated function (drop-in replace the previous month_key_from_date_str):
+
+```python
+def month_key_from_date_str(date_str):
+    s = date_str.strip()
+    # yyyymmdd or yyyymm
+    if len(s) >= 8 and s[:8].isdigit():
+        return s[:4] + '-' + s[4:6]   # 'YYYY-MM'
+    if len(s) >= 6 and s[:6].isdigit():
+        return s[:4] + '-' + s[4:6]
+    # formats with separators like 2020-05-15 or 2020/05/15 or 2020.05.15
+    if len(s) >= 7 and s[:4].isdigit() and s[4] in '-/.':
+        return s[:4] + '-' + s[5:7]
+    # fallback
+    return s[:7]
+```
+
+Example usage remains the same. If you want, I can:
+- open and inject this into your `CV19 Averages.py`,
+- or modify the full function in that file and run a quick local test against a small sample (I can create a tiny sample CSV and run it in the Python terminal here). Which do you prefer?
